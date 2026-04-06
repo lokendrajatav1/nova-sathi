@@ -1,0 +1,35 @@
+@import "tailwindcss";
+@plugin "tailwindcss-animate";
+
+@theme {
+  --color-brand-bg: #000000;
+  --color-brand-purple: #6D28D9;
+  --color-brand-purple-hover: #7C3AED;
+  --color-brand-accent: #A78BFA;
+  
+  --font-serif: "Playfair Display", serif;
+  --font-sans: "Poppins", sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-black text-white font-sans antialiased selection:bg-purple-500 selection:text-white;
+  }
+  
+  h1, h2, h3, h4 {
+    @apply font-serif;
+  }
+}
+
+/* Custom Utilities for Mystic Aesthetic */
+.mystic-glass {
+  @apply bg-black/40 backdrop-blur-2xl border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.5)];
+}
+
+.purple-glow {
+  box-shadow: 0 0 30px rgba(109, 40, 217, 0.4);
+}
+
+.premium-gradient-text {
+  @apply text-transparent bg-clip-text bg-gradient-to-r from-purple-400 via-white to-purple-400;
+}

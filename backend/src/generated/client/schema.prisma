@@ -1,0 +1,394 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────── ENUMS ───────────────────────────
+
+enum Role {
+  USER
+  EXPERT
+  COUNSELOR
+  ADMIN
+}
+
+enum ExpertStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum SessionType {
+  CHAT
+  CALL
+  VIDEO
+}
+
+enum SessionStatus {
+  WAITING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  TERMINATED
+}
+
+enum TransactionType {
+  RECHARGE
+  DEDUCTION
+  REFUND
+  BONUS
+  PAYOUT
+  COMMISSION
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum ContentType {
+  HOROSCOPE
+  TAROT
+  MUHURAT
+  POLL
+  ARTICLE
+}
+
+enum DisputeStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  DISMISSED
+}
+
+// ─────────────────────────── MODELS ───────────────────────────
+
+model User {
+  id          String    @id @default(uuid())
+  phone       String    @unique
+  name        String?
+  email       String?   @unique
+  avatar      String?
+  dateOfBirth DateTime?
+  gender      String?
+  address     String?
+  zodiacSign  String?
+  currentMood String?
+  role        Role      @default(USER)
+  isActive    Boolean   @default(true)
+  isAnonymous Boolean   @default(false)
+
+  // OTP
+  otp       String?
+  otpExpiry DateTime?
+
+  // Free minutes tracking
+  freeMinutesUsed Int      @default(0)
+  signupBonusUsed Boolean  @default(false)
+  lastFreeReset   DateTime @default(now())
+
+  // Relations
+  wallet        Wallet?
+  expert        Expert?
+  counselor     Counselor?
+  chatSessions  ChatSession[]    @relation("UserSessions")
+  messages      ChatMessage[]
+  favorites     FavoriteExpert[]
+  reviews       ExpertReview[]
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Expert {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  displayName     String
+  profileImage    String? // Cloudinary URL
+  bio             String?  @db.Text
+  shortBio        String? // Concise tagline
+  specializations String[]
+  languages       String[]
+  experience      Int      @default(0) // years
+  education       String?
+  location        String?
+
+  // Pricing
+  pricePerMinute Float @default(10)
+
+  // Verification
+  status    ExpertStatus     @default(PENDING)
+  documents ExpertDocument[]
+
+  // Availability
+  isOnline Boolean  @default(false)
+  lastSeen DateTime @default(now())
+
+  // Stats
+  totalSessions Int   @default(0)
+  totalMinutes  Int   @default(0)
+  avgRating     Float @default(0)
+  totalEarnings Float @default(0)
+
+  // Commission
+  commissionPercent Float? // override platform default
+
+  // Relations
+  chatSessions ChatSession[]    @relation("ExpertSessions")
+  reviews      ExpertReview[]
+  favorites    FavoriteExpert[]
+  payouts      Payout[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ExpertDocument {
+  id        String   @id @default(uuid())
+  expertId  String
+  expert    Expert   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  type      String // AADHAAR, PAN, CERTIFICATE, PHOTO
+  url       String
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Counselor {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  displayName String
+  bio         String?  @db.Text
+  languages   String[]
+
+  isOnline   Boolean @default(false)
+  isApproved Boolean @default(false)
+
+  totalSessions Int   @default(0)
+  totalMinutes  Int   @default(0)
+  avgRating     Float @default(0)
+
+  chatSessions ChatSession[] @relation("CounselorSessions")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Wallet {
+  id             String              @id @default(uuid())
+  userId         String              @unique
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balance        Float               @default(0)
+  totalRecharged Float               @default(0)
+  totalSpent     Float               @default(0)
+  transactions   WalletTransaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WalletTransaction {
+  id       String @id @default(uuid())
+  walletId String
+  wallet   Wallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  amount      Float
+  type        TransactionType
+  status      TransactionStatus @default(PENDING)
+  description String?
+
+  // Payment gateway refs
+  razorpayOrderId   String? @unique
+  razorpayPaymentId String? @unique
+  razorpaySignature String?
+
+  // Link to chat session if deduction
+  chatSessionId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ChatSession {
+  id String @id @default(uuid())
+
+  // Participants
+  userId String
+  user   User   @relation("UserSessions", fields: [userId], references: [id])
+
+  expertId String?
+  expert   Expert? @relation("ExpertSessions", fields: [expertId], references: [id])
+
+  counselorId String?
+  counselor   Counselor? @relation("CounselorSessions", fields: [counselorId], references: [id])
+
+  // Session details
+  type   SessionType   @default(CHAT)
+  status SessionStatus @default(WAITING)
+
+  // Billing
+  pricePerMinute  Float   @default(0)
+  totalMinutes    Float   @default(0)
+  totalAmount     Float   @default(0)
+  isFreeSession   Boolean @default(false)
+  freeMinutesUsed Int     @default(0)
+
+  // Pre-chat intake
+  intakeData Json?
+
+  // History locking (for SOS/Dil Ki Baat)
+  isLocked   Boolean   @default(false)
+  unlockedAt DateTime?
+
+  // Privacy
+  isAnonymous Boolean @default(false)
+
+  // Timestamps
+  startedAt    DateTime?
+  lastBilledAt DateTime?
+  endedAt      DateTime?
+
+  messages ChatMessage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ChatMessage {
+  id        String      @id @default(uuid())
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  senderId String
+  sender   User   @relation(fields: [senderId], references: [id])
+
+  content     String  @db.Text // encrypted at app level
+  messageType String  @default("TEXT") // TEXT, IMAGE, AUDIO, SYSTEM
+  isRead      Boolean @default(false)
+  isEdited    Boolean @default(false)
+
+  hiddenForId String[]  @default([])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime? @updatedAt
+}
+
+model FavoriteExpert {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expertId  String
+  expert    Expert   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, expertId])
+}
+
+model ExpertReview {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expertId  String
+  expert    Expert   @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  rating    Int // 1-5
+  comment   String?  @db.Text
+  createdAt DateTime @default(now())
+}
+
+model Payout {
+  id          String            @id @default(uuid())
+  expertId    String
+  expert      Expert            @relation(fields: [expertId], references: [id])
+  amount      Float
+  status      TransactionStatus @default(PENDING)
+  processedAt DateTime?
+  createdAt   DateTime          @default(now())
+}
+
+model DailyContent {
+  id          String      @id @default(uuid())
+  type        ContentType
+  title       String
+  content     String      @db.Text
+  zodiacSign  String? // null = universal
+  imageUrl    String?
+  isActive    Boolean     @default(true)
+  publishDate DateTime    @default(now())
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model Poll {
+  id        String         @id @default(uuid())
+  question  String
+  options   Json // [{id, text, votes}]
+  isActive  Boolean        @default(true)
+  expiresAt DateTime?
+  responses PollResponse[]
+  createdAt DateTime       @default(now())
+}
+
+model PollResponse {
+  id        String   @id @default(uuid())
+  pollId    String
+  poll      Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  userId    String
+  optionId  String
+  createdAt DateTime @default(now())
+
+  @@unique([pollId, userId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String   @default("GENERAL") // GENERAL, CHAT, WALLET, PROMO
+  isRead    Boolean  @default(false)
+  data      Json? // extra payload
+  createdAt DateTime @default(now())
+}
+
+model AdminSettings {
+  id                        String   @id @default("global")
+  platformCommissionPercent Float    @default(30)
+  freeMinutesSignup         Int      @default(5)
+  freeMinutesDailySOS       Int      @default(10)
+  minRechargeAmount         Float    @default(50)
+  lowBalanceThreshold       Float    @default(20)
+  updatedAt                 DateTime @updatedAt
+}
+
+model Dispute {
+  id            String        @id @default(uuid())
+  chatSessionId String
+  reportedBy    String // userId
+  reason        String        @db.Text
+  status        DisputeStatus @default(OPEN)
+  resolution    String?       @db.Text
+  resolvedAt    DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model SecurityLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  ip        String?
+  userAgent String?
+  details   Json?
+  createdAt DateTime @default(now())
+}
